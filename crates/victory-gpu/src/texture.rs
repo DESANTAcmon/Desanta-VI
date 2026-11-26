@@ -881,6 +881,10 @@ pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
     });
 }
 
+/// Texture upload pieces left out by [`record_upload`] because they fell
+/// outside their texture's levels or size, since the start.
+pub(crate) static UPLOADS_LEFT_OUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn record_upload(
     list: &HostList,
     resource: This,
@@ -909,8 +913,45 @@ fn record_upload(
         unsafe { list.list.ResourceBarrier(&[aliasing]) };
     }
     crate::list::ensure_state(list, resource, COPY_DEST);
+    // The texture's own shape: a copy into a level it does not have, or wider
+    // or taller than that level, is undefined in Direct3D and crashed the
+    // NVIDIA driver inside `CopyTextureRegion` (an access violation, the game
+    // gone) when a weapon's textures first came in with held levels on. Such
+    // a copy is left out: that level stays as it was until a later upload.
+    // SAFETY: a live texture.
+    let dest = unsafe { texture.GetDesc() };
+    let dest_mips = u32::from(dest.MipLevels.max(1));
+    let dest_layers = if dest.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D { 1 } else { u32::from(dest.DepthOrArraySize.max(1)) };
+    let dest_subresources = dest_mips * dest_layers;
     // The staging/plane upload buffer lives until the list is reset.
     for (i, footprint) in staging.footprints.iter().enumerate() {
+        let index = (staging.first + i as u32).checked_sub(staging.level0);
+        let fits = index.is_some_and(|index| {
+            let level = index % dest_mips;
+            let width = (dest.Width >> level).max(1);
+            let height = (dest.Height >> level).max(1);
+            let f = footprint.Footprint;
+            // Block-compressed formats round each level up to whole 4x4 blocks.
+            index < dest_subresources && u64::from(f.Width) <= width.next_multiple_of(4) && f.Height <= height.next_multiple_of(4)
+        });
+        if !fits {
+            UPLOADS_LEFT_OUT.fetch_add(1, Relaxed);
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                tracing::warn!(
+                    first = staging.first,
+                    level0 = staging.level0,
+                    piece = i,
+                    subresources = dest_subresources,
+                    width = dest.Width,
+                    height = dest.Height,
+                    footprint_width = footprint.Footprint.Width,
+                    footprint_height = footprint.Footprint.Height,
+                    "a texture upload outside its texture's levels or size: left out (logged once; counted in UPLOADS_LEFT_OUT)"
+                );
+            });
+            continue;
+        }
         #[cfg(feature = "diagnostics")]
         {
             let f = footprint.Footprint;
