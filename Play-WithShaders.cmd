@@ -2,7 +2,13 @@
 setlocal EnableExtensions
 rem Builds every shader into the cache first (like a game's "compiling shaders" step),
 rem then starts the game through Play-VIctory.cmd. Already-cached shaders are skipped.
-if not defined VICTORY_GAME_DIR set "VICTORY_GAME_DIR=D:\dump\Gta6LegallyDumped"
+rem Your own paths go in local-settings.cmd beside this file (never committed), e.g.
+rem   set "VICTORY_GAME_DIR=X:\path\to\your\dump"
+if exist "%~dp0local-settings.cmd" call "%~dp0local-settings.cmd"
+if not defined VICTORY_GAME_DIR (
+  echo Set VICTORY_GAME_DIR to your own dump folder, or put it in local-settings.cmd. 1>&2
+  exit /b 2
+)
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\cache-pareto"
 rem Keep up to 1 GB of title buffers on the card (default 512 MB on 12 GB cards).
 rem Tested on the RTX 3060 12 GB: fits (10.0 of 10.8 GB), no crash.
