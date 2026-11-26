@@ -21,6 +21,10 @@ rem x3 while a backlog drains). Measured on the i7-10700 / RTX 3060 / 16 GB (med
 rem 250 ms 193 ms, 16 ms 169 ms with visible pop-in, 40 ms 207 ms. 24 ms sits between.
 if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=24"
 if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=0"
+rem Held levels instead of levels on demand: texture host copies only from the level views show.
+rem Profiled on this PC: card memory 10.6 -> 8.1 GB of 11 GB, texture copies 6.1 -> 3.4 GB,
+rem gameplay median 155 -> 137 ms. (Play-VIctory.cmd turns levels on demand on unless set.)
+if not defined VICTORY_LEVELS_ON_DEMAND set "VICTORY_LEVELS_ON_DEMAND=0"
 set "exe=%~dp0target\release\victory.exe"
 if not exist "%exe%" (
   echo Build it first: cargo build --release --locked -p victory 1>&2
