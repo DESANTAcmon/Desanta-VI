@@ -1,0 +1,35 @@
+@echo off
+setlocal EnableExtensions
+rem Builds every shader into the cache first (like a game's "compiling shaders" step),
+rem then starts the game through Play-VIctory.cmd. Already-cached shaders are skipped.
+if not defined VICTORY_GAME_DIR set "VICTORY_GAME_DIR=D:\dump\Gta6LegallyDumped"
+if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\cache-pareto"
+rem Keep up to 1 GB of title buffers on the card (default 512 MB on 12 GB cards).
+rem Tested on the RTX 3060 12 GB: fits (10.0 of 10.8 GB), no crash.
+if not defined VICTORY_CARD_BUFFERS_MB set "VICTORY_CARD_BUFFERS_MB=1024"
+rem Wait at most 24 ms per frame for a pipeline still being made (default 500):
+rem the draw pops in a little later instead of the frame stalling. Tested: worst frame 617 -> 363 ms.
+if not defined VICTORY_PIPELINE_WAIT_MS set "VICTORY_PIPELINE_WAIT_MS=24"
+rem Texture uploads on the recording thread: at most 16 ms a frame (code default 250 ms,
+rem x3 while a backlog drains). Frames stop waiting on uploads; textures stream in slower.
+if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=16"
+if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=0"
+set "exe=%~dp0target\release\victory.exe"
+if not exist "%exe%" (
+  echo Build it first: cargo build --release --locked -p victory 1>&2
+  exit /b 2
+)
+echo Compiling shaders (first time takes several minutes)...
+"%exe%" shaders "%VICTORY_GAME_DIR%"
+if errorlevel 1 (
+  echo Shader step failed; starting the game anyway. 1>&2
+)
+rem Record which GPU pipelines the game uses, and pre-build the ones earlier runs recorded.
+if not defined VICTORY_PIPELINE_BOOK set "VICTORY_PIPELINE_BOOK=1"
+echo Building GPU pipelines recorded by earlier runs...
+"%exe%" warm --used
+if errorlevel 1 (
+  echo No recorded pipelines yet; they are recorded during this run. 1>&2
+)
+call "%~dp0Play-VIctory.cmd"
+exit /b %errorlevel%
