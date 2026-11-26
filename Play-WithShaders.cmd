@@ -25,6 +25,9 @@ rem Held levels instead of levels on demand: texture host copies only from the l
 rem Profiled on this PC: card memory 10.6 -> 8.1 GB of 11 GB, texture copies 6.1 -> 3.4 GB,
 rem gameplay median 155 -> 137 ms. (Play-VIctory.cmd turns levels on demand on unless set.)
 if not defined VICTORY_LEVELS_ON_DEMAND set "VICTORY_LEVELS_ON_DEMAND=0"
+rem Windows of title memory on a 1 MiB grid, not 4 MiB: they end nearer what is read.
+rem Profiled here: windows 4.5 -> 2.3 GB, memory shared with the card 7.4 -> 5.1 GB, median 137 -> 129 ms.
+if not defined VICTORY_WINDOW_KB set "VICTORY_WINDOW_KB=1024"
 set "exe=%~dp0target\release\victory.exe"
 if not exist "%exe%" (
   echo Build it first: cargo build --release --locked -p victory 1>&2
