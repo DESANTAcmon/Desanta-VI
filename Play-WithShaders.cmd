@@ -10,10 +10,10 @@ if not defined VICTORY_CARD_BUFFERS_MB set "VICTORY_CARD_BUFFERS_MB=1024"
 rem Wait at most 24 ms per frame for a pipeline still being made (default 500):
 rem the draw pops in a little later instead of the frame stalling. Tested: worst frame 617 -> 363 ms.
 if not defined VICTORY_PIPELINE_WAIT_MS set "VICTORY_PIPELINE_WAIT_MS=24"
-rem Texture uploads on the recording thread: at most 40 ms a frame (code default 250 ms,
-rem x3 while a backlog drains). 16 ms: median 202 -> 170 ms but visible texture pop-in;
-rem 40 ms trades a little of that back for steadier textures.
-if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=40"
+rem Texture uploads on the recording thread: at most 24 ms a frame (code default 250 ms,
+rem x3 while a backlog drains). Measured on the i7-10700 / RTX 3060 / 16 GB (median frame):
+rem 250 ms 193 ms, 16 ms 169 ms with visible pop-in, 40 ms 207 ms. 24 ms sits between.
+if not defined VICTORY_TEXTURE_STAGE_MS set "VICTORY_TEXTURE_STAGE_MS=24"
 if not defined VICTORY_TEXTURE_CATCHUP set "VICTORY_TEXTURE_CATCHUP=0"
 set "exe=%~dp0target\release\victory.exe"
 if not exist "%exe%" (
