@@ -40,6 +40,9 @@ if not defined VICTORY_CARD_WINDOWS_MB set "VICTORY_CARD_WINDOWS_MB=256"
 rem Windows of title memory in private memory used in place, not copied (no refresh, no copy-back).
 rem Profiled here at 720p: median frame 134 -> 119 ms, peak shared memory 5.7 -> 5.4 GB.
 if not defined VICTORY_INPLACE set "VICTORY_INPLACE=1"
+rem Leave out the heat-haze pass (731a39171b568298; foxhound leaves it out too: smeared blocks)
+rem and the decal heap defragmentation (02384a60fda6f2d0, not translated here anyway).
+if not defined VICTORY_LEAVE_OUT set "VICTORY_LEAVE_OUT=02384a60fda6f2d0,731a39171b568298"
 rem PS5 controller: start DS4Windows (local-settings.cmd names it in DS4WINDOWS) unless it runs.
 if defined DS4WINDOWS if exist "%DS4WINDOWS%" (
   tasklist /FI "IMAGENAME eq DS4Windows.exe" 2>nul | find /I "DS4Windows.exe" >nul || start "" "%DS4WINDOWS%"
