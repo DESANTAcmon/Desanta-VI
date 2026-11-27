@@ -37,6 +37,9 @@ rem output to it. With 256 MB of windows on the card, profiled here: card memory
 rem peak shared memory in the first 5 minutes 6.5 -> 5.7 GB, frame time unchanged.
 if not defined VICTORY_DISPLAY_MODE set "VICTORY_DISPLAY_MODE=1280x720"
 if not defined VICTORY_CARD_WINDOWS_MB set "VICTORY_CARD_WINDOWS_MB=256"
+rem Windows of title memory in private memory used in place, not copied (no refresh, no copy-back).
+rem Profiled here at 720p: median frame 134 -> 119 ms, peak shared memory 5.7 -> 5.4 GB.
+if not defined VICTORY_INPLACE set "VICTORY_INPLACE=1"
 rem PS5 controller: start DS4Windows (local-settings.cmd names it in DS4WINDOWS) unless it runs.
 if defined DS4WINDOWS if exist "%DS4WINDOWS%" (
   tasklist /FI "IMAGENAME eq DS4Windows.exe" 2>nul | find /I "DS4Windows.exe" >nul || start "" "%DS4WINDOWS%"
