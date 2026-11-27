@@ -32,6 +32,11 @@ rem Root views' windows as the tail of their 4 MiB cell from the asked address o
 rem whole cell. Profiled here: at a cutscene windows went 2.4 -> 5.0 GB and the shared
 rem budget (7.4 GB) ran out; those windows are what grew.
 if not defined VICTORY_WINDOW_TAILS set "VICTORY_WINDOW_TAILS=1"
+rem The display the console reports: 720p, not a 4K set (the default). The title sizes its
+rem output to it. With 256 MB of windows on the card, profiled here: card memory 8.8 -> 7.7 GB,
+rem peak shared memory in the first 5 minutes 6.5 -> 5.7 GB, frame time unchanged.
+if not defined VICTORY_DISPLAY_MODE set "VICTORY_DISPLAY_MODE=1280x720"
+if not defined VICTORY_CARD_WINDOWS_MB set "VICTORY_CARD_WINDOWS_MB=256"
 rem PS5 controller: start DS4Windows (local-settings.cmd names it in DS4WINDOWS) unless it runs.
 if defined DS4WINDOWS if exist "%DS4WINDOWS%" (
   tasklist /FI "IMAGENAME eq DS4Windows.exe" 2>nul | find /I "DS4Windows.exe" >nul || start "" "%DS4WINDOWS%"
