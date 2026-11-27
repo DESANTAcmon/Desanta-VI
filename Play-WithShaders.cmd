@@ -49,5 +49,16 @@ echo Building GPU pipelines recorded by earlier runs...
 if errorlevel 1 (
   echo No recorded pipelines yet; they are recorded during this run. 1>&2
 )
-call "%~dp0Play-VIctory.cmd"
+rem The game's log goes to logs\session-<time>.log (warnings and up), unless
+rem VICTORY_LOG_FILE=0: then to this window as before.
+if "%VICTORY_LOG_FILE%"=="0" (
+  call "%~dp0Play-VIctory.cmd"
+  exit /b %errorlevel%
+)
+if not exist "%~dp0logs" mkdir "%~dp0logs"
+for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "stamp=%%t"
+set "logfile=%~dp0logs\session-%stamp%.log"
+echo The game is starting. Its log: %logfile%
+echo Keep this window open while you play; closing it ends the game.
+call "%~dp0Play-VIctory.cmd" > "%logfile%" 2>&1
 exit /b %errorlevel%
