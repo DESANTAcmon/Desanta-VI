@@ -50,9 +50,41 @@ fn sample_commit(now: u64) -> u64 {
             .is_ok()
         && let Some(status) = memory_status()
     {
-        AVAILABLE_COMMIT.store(status.ullAvailPageFile, Ordering::Relaxed);
+        let commit = status.ullAvailPageFile;
+        AVAILABLE_COMMIT.store(shared_headroom().map_or(commit, |shared| commit.min(shared)), Ordering::Relaxed);
     }
     AVAILABLE_COMMIT.load(Ordering::Relaxed)
+}
+
+/// Whether the PC memory shared with the card counts as headroom too
+/// (`VICTORY_SHARED_GUARD=0`: page-file commit alone, as before).
+///
+/// Upload, read-back and CPU-visible buffers are the PC's memory that the
+/// system accounts to the card, within a budget of about half the PC's RAM
+/// (7.4 GB on a 16 GB PC). Commit can have 12 GB left while that budget is
+/// spent: the staging pool then asked for another 64 MB block and the run
+/// ended out of memory (16 GB PC, RTX 3060, 2026-11-27, 16 minutes in, with
+/// 47 such blocks made). With the smaller of the two as headroom, the
+/// existing limits (critical: textures at 16 MB a frame, empty staging
+/// blocks given back; growth refused under 1 GB) see that budget too.
+fn shared_guard() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SHARED_GUARD").is_none_or(|v| v != "0"))
+}
+
+/// Bytes left of the budget of PC memory shared with the card, if known.
+fn shared_headroom() -> Option<u64> {
+    if !shared_guard() {
+        return None;
+    }
+    let [_, shared] = crate::host::host()?.video_memory_groups()?;
+    let [budget, used, ..] = shared;
+    (budget > 0).then(|| budget.saturating_sub(used))
+}
+
+/// Pressure on the shared budget, with the same in/out gap as for RAM.
+fn next_shared_pressure(was: bool, shared: u64) -> bool {
+    if was { shared < 5 * GIB / 2 } else { shared <= 2 * GIB }
 }
 
 fn has_upload_reserve(commit: u64, bake: bool) -> bool {
@@ -109,7 +141,8 @@ pub(crate) fn refresh() {
     let (physical, commit) = (status.ullAvailPhys, status.ullAvailPageFile);
     HEADROOM.store(physical.min(commit), Ordering::Relaxed);
     let was = pressured();
-    let pressure = next_pressure(was, physical, commit);
+    let shared = shared_headroom();
+    let pressure = next_pressure(was, physical, commit) || shared.is_some_and(|s| next_shared_pressure(was, s));
     if pressure != was {
         PRESSURED.store(pressure, Ordering::Relaxed);
         if pressure {
@@ -118,6 +151,7 @@ pub(crate) fn refresh() {
                 frame = crate::frame::current(),
                 physical_free_mib = physical >> 20,
                 available_commit_mib = commit >> 20,
+                shared_with_card_left_mib = shared.map_or(-1, |s| (s >> 20) as i64),
                 buffer_mirror_span_mib = crate::shadow::live_span_bytes() >> 20,
                 texture_staging_mib = crate::texture::live_staging_bytes() >> 20,
                 spare_scratch_mib = crate::host::ALIVE[4].load(Ordering::Relaxed) >> 20,
