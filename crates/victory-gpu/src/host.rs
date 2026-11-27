@@ -746,6 +746,63 @@ pub(crate) static PREPARING: [std::sync::atomic::AtomicU64; 4] = [
 /// For the memory line: against what is alive, they show what was let go.
 pub(crate) static MADE: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 
+/// Diagnostics for the spikes of PC memory shared with the card: a 16 GB PC
+/// (7.4 GB shared budget) ran out at +1.8 GB within a second. Upload (0),
+/// shared (1) and read-back (2) buffers made are summed per second; a second
+/// over 256 MB, and any one buffer of 32 MB or more, is logged once with the
+/// caller's stack (at most 30 seconds and 60 buffers a run). Logging only.
+fn note_pc_memory_made(kind: usize, size: u64) {
+    const KINDS: [&str; 3] = ["upload", "shared", "read-back"];
+    const SPIKE: u64 = 256 << 20;
+    const BIG: u64 = 32 << 20;
+    struct Second {
+        at: u64,
+        bytes: [u64; 3],
+        count: [u64; 3],
+        said: bool,
+    }
+    static NOW: Mutex<Second> = Mutex::new(Second { at: 0, bytes: [0; 3], count: [0; 3], said: false });
+    static SPIKES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static BIGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let second = now_ms() / 1000;
+    let spike = {
+        let mut s = NOW.lock().unwrap_or_else(|e| e.into_inner());
+        if s.at != second {
+            *s = Second { at: second, bytes: [0; 3], count: [0; 3], said: false };
+        }
+        s.bytes[kind] += size;
+        s.count[kind] += 1;
+        let total: u64 = s.bytes.iter().sum();
+        if !s.said && total >= SPIKE && SPIKES.fetch_add(1, Ordering::Relaxed) < 30 {
+            s.said = true;
+            Some((s.bytes, s.count))
+        } else {
+            None
+        }
+    };
+    if let Some((bytes, count)) = spike {
+        tracing::warn!(
+            upload_mb = bytes[0] >> 20,
+            upload_buffers = count[0],
+            shared_mb = bytes[1] >> 20,
+            shared_buffers = count[1],
+            read_back_mb = bytes[2] >> 20,
+            read_back_buffers = count[2],
+            now = KINDS[kind],
+            "memory-spike: over 256 MB of PC memory for the card made within a second; the buffer that crossed it was made by:\n{}",
+            std::backtrace::Backtrace::force_capture()
+        );
+    }
+    if size >= BIG && BIGS.fetch_add(1, Ordering::Relaxed) < 60 {
+        tracing::warn!(
+            kind = KINDS[kind],
+            size_mb = size >> 20,
+            "memory-spike: one large buffer of PC memory for the card, made by:\n{}",
+            std::backtrace::Backtrace::force_capture()
+        );
+    }
+}
+
 /// What of that is alive now, for the memory line (`MADE` counts what was
 /// ever made: 42,607 upload buffers, 77.9 GB, in five minutes of run 60,
 /// and nothing said how many were alive): host lists; the lists' scratch
@@ -8532,6 +8589,7 @@ impl Host {
     /// A buffer of `size` bytes the card writes and we read (a read back),
     /// in the state copies into it need.
     pub(crate) fn read_back_buffer(&self, size: u64) -> Option<ID3D12Resource> {
+        note_pc_memory_made(2, size);
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_READBACK,
             ..Default::default()
@@ -8573,6 +8631,7 @@ impl Host {
     pub(crate) fn upload_buffer(&self, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
         MADE[0].fetch_add(1, Ordering::Relaxed);
         MADE[1].fetch_add(size, Ordering::Relaxed);
+        note_pc_memory_made(0, size);
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_UPLOAD,
             ..Default::default()
@@ -9457,6 +9516,7 @@ impl Host {
     pub(crate) fn shared_buffer(&self, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
         MADE[2].fetch_add(1, Ordering::Relaxed);
         MADE[3].fetch_add(size, Ordering::Relaxed);
+        note_pc_memory_made(1, size);
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_CUSTOM,
             CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_WRITE_BACK,
