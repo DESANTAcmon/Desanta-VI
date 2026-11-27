@@ -28,6 +28,10 @@ if not defined VICTORY_LEVELS_ON_DEMAND set "VICTORY_LEVELS_ON_DEMAND=0"
 rem Windows of title memory on a 1 MiB grid, not 4 MiB: they end nearer what is read.
 rem Profiled here: windows 4.5 -> 2.3 GB, memory shared with the card 7.4 -> 5.1 GB, median 137 -> 129 ms.
 if not defined VICTORY_WINDOW_KB set "VICTORY_WINDOW_KB=1024"
+rem Root views' windows as the tail of their 4 MiB cell from the asked address on, not the
+rem whole cell. Profiled here: at a cutscene windows went 2.4 -> 5.0 GB and the shared
+rem budget (7.4 GB) ran out; those windows are what grew.
+if not defined VICTORY_WINDOW_TAILS set "VICTORY_WINDOW_TAILS=1"
 rem PS5 controller: start DS4Windows (local-settings.cmd names it in DS4WINDOWS) unless it runs.
 if defined DS4WINDOWS if exist "%DS4WINDOWS%" (
   tasklist /FI "IMAGENAME eq DS4Windows.exe" 2>nul | find /I "DS4Windows.exe" >nul || start "" "%DS4WINDOWS%"
