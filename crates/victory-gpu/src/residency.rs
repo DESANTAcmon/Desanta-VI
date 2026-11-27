@@ -82,6 +82,34 @@ fn shared_headroom() -> Option<u64> {
     (budget > 0).then(|| budget.saturating_sub(used))
 }
 
+/// Bytes of the shared budget kept free for the driver (`VICTORY_SHARED_RESERVE_MB`,
+/// 384; 0 turns the check off): its command lists and heaps come out of the same
+/// budget, and with it spent a list fails to close and the run ends (2026-11-27,
+/// 20 minutes in: windows held by descriptor slots took the budget to 7.27 of 7.4 GB).
+fn shared_reserve() -> u64 {
+    static MB: OnceLock<u64> = OnceLock::new();
+    *MB.get_or_init(|| std::env::var("VICTORY_SHARED_RESERVE_MB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(384)) * MIB
+}
+
+/// Whether less than [`shared_reserve`] of the shared budget is left: then new
+/// windows of title memory are not made (the ask reads as if the memory had no
+/// copy, as when making one fails) until the idle ones are let go. Asked of the
+/// system at most every 100 ms.
+pub(crate) fn shared_nearly_spent() -> bool {
+    static AT: AtomicU64 = AtomicU64::new(0);
+    static LOW: AtomicBool = AtomicBool::new(false);
+    let reserve = shared_reserve();
+    if reserve == 0 {
+        return false;
+    }
+    let now = crate::host::coarse_ms();
+    let at = AT.load(Ordering::Relaxed);
+    if now.saturating_sub(at) >= 100 && AT.compare_exchange(at, now, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+        LOW.store(shared_headroom().is_some_and(|left| left < reserve), Ordering::Relaxed);
+    }
+    LOW.load(Ordering::Relaxed)
+}
+
 /// Pressure on the shared budget, with the same in/out gap as for RAM.
 fn next_shared_pressure(was: bool, shared: u64) -> bool {
     if was { shared < 5 * GIB / 2 } else { shared <= 2 * GIB }

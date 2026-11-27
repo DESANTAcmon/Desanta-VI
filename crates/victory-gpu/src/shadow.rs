@@ -5302,6 +5302,14 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
         map.insert((start, len), shadow.clone());
         return Some(shadow);
     }
+    // The shared budget nearly spent: no new window (see `shared_nearly_spent`).
+    if crate::residency::shared_nearly_spent() {
+        let n = WINDOWS_HELD_BACK.fetch_add(1, Ordering::Relaxed) + 1;
+        if n.is_power_of_two() {
+            tracing::warn!(windows = n, "memory shared with the card nearly spent: new windows of title memory held back");
+        }
+        return None;
+    }
     let (buffer, data) = host()?.shared_buffer(len)?;
     crate::host::name(&buffer, || format!("title memory {start:#x}+{len:#x}"));
     // With room for windows on the card (`window_card_most`): shaders get a
@@ -5339,6 +5347,9 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
     map.insert((start, len), shadow.clone());
     Some(shadow)
 }
+
+/// Windows not made because the shared budget was nearly spent.
+static WINDOWS_HELD_BACK: AtomicU64 = AtomicU64::new(0);
 
 /// Copies of single buffer views' own bytes ([`exact`]), by (start,
 /// bytes), each with the asking that last took it; and the askings so far.
