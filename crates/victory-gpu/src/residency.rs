@@ -139,9 +139,13 @@ fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
 pub(crate) fn refresh() {
     let Some(status) = memory_status() else { return };
     let (physical, commit) = (status.ullAvailPhys, status.ullAvailPageFile);
-    HEADROOM.store(physical.min(commit), Ordering::Relaxed);
-    let was = pressured();
     let shared = shared_headroom();
+    // The shared budget too: the idle times of loose copies of title memory,
+    // staging buffers and the pipeline library (`crate::host::ram_idle_ms`)
+    // shorten by it. Loose copies for root views came at 200-250 MB a second
+    // and waited 10 s with the shared budget nearly spent (2026-11-27).
+    HEADROOM.store(physical.min(commit).min(shared.unwrap_or(u64::MAX)), Ordering::Relaxed);
+    let was = pressured();
     let pressure = next_pressure(was, physical, commit) || shared.is_some_and(|s| next_shared_pressure(was, s));
     if pressure != was {
         PRESSURED.store(pressure, Ordering::Relaxed);
