@@ -1630,6 +1630,10 @@ fn record_plane_pass(
 /// copy states: whole textures of one size in one format family, which the
 /// host copies as they are; or, for the twin of a stencil plane, that plane
 /// alone, through the twin's buffer.
+/// Copies between a depth texture and its twin left out because the two
+/// differed in shape ([`record_twin_copy`]), since the start.
+pub(crate) static TWIN_COPIES_LEFT_OUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn record_twin_copy(
     list: &ID3D12GraphicsCommandList,
     depth: &ID3D12Resource,
@@ -1652,7 +1656,33 @@ fn record_twin_copy(
         crate::resource::PLANES[1].fetch_add(1, Ordering::Relaxed);
     }
     let Some(through) = &twin.through else {
-        // SAFETY: an open list and two live textures.
+        // `CopyResource` needs two textures of one size, level count and
+        // layer count: with any of them different it is undefined, and the
+        // NVIDIA driver crashed in it (access violation in nvwgf2umx.dll,
+        // `twin_use` from a mesh dispatch, 2026-11-27). Such a copy is left
+        // out: that side keeps what it had until the next copy.
+        // SAFETY: live textures.
+        let (a, b) = unsafe { (to.GetDesc(), from.GetDesc()) };
+        let same = a.Width == b.Width
+            && a.Height == b.Height
+            && a.DepthOrArraySize == b.DepthOrArraySize
+            && a.MipLevels == b.MipLevels
+            && a.SampleDesc.Count == b.SampleDesc.Count
+            && a.Dimension == b.Dimension;
+        if !same {
+            TWIN_COPIES_LEFT_OUT.fetch_add(1, Ordering::Relaxed);
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                tracing::warn!(
+                    to = format_args!("{}x{}x{} mips {} f{}", a.Width, a.Height, a.DepthOrArraySize, a.MipLevels, a.Format.0),
+                    from = format_args!("{}x{}x{} mips {} f{}", b.Width, b.Height, b.DepthOrArraySize, b.MipLevels, b.Format.0),
+                    colour,
+                    "a depth texture and its twin differ in shape: the copy between them is left out (logged once)"
+                );
+            });
+            return;
+        }
+        // SAFETY: an open list and two live textures of one shape.
         unsafe { list.CopyResource(to, from) };
         return;
     };
