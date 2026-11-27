@@ -7574,6 +7574,12 @@ impl std::hash::Hasher for AddressHash {
 #[cfg(feature = "diagnostics")]
 static SPLIT: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 
+/// Diagnostics, since the last frame line, nanoseconds summed over threads:
+/// in the refreshes before lists, the checks for nothing new on the threads,
+/// the updates on the threads, and the checks on the submitting thread.
+#[cfg(feature = "diagnostics")]
+static CHECK_SPLIT: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
 /// Since the last frame-rate line: flushes of refreshes, their refreshes,
 /// those known to copy nothing, and those done on several threads.
 #[cfg(feature = "diagnostics")]
@@ -7604,6 +7610,14 @@ impl Split {
 /// The split of the preparing, per frame, for the frame-rate line.
 #[cfg(feature = "diagnostics")]
 fn split_line(frames: f64) {
+    {
+        let c: Vec<f64> = CHECK_SPLIT.iter().map(|n| n.swap(0, Ordering::Relaxed) as f64 / 1e6 / frames).collect();
+        let u: Vec<f64> = crate::shadow::UPDATE_SPLIT.iter().map(|n| n.swap(0, Ordering::Relaxed) as f64 / frames).collect();
+        tracing::info!(
+            "refresh split per frame, summed over threads: {:.1} ms checking for nothing new on the threads, {:.1} on the              submitting thread, {:.1} ms updating; of the updates {:.0} asked the write watch ({:.1} ms), {:.0} of them              found nothing written, {:.1} ms copying {:.1} MB",
+            c[0], c[2], c[1], u[2], u[0] / 1e6, u[4], u[1] / 1e6, u[3] / 1048576.0
+        );
+    }
     let ms: Vec<f64> = SPLIT.iter().map(|n| n.swap(0, Ordering::Relaxed) as f64 / 1e6 / frames).collect();
     let f: Vec<f64> = FLUSHES.iter().map(|n| n.swap(0, Ordering::Relaxed) as f64 / frames).collect();
     let e: Vec<f64> = crate::watch::early_asks().iter().map(|&n| n as f64 / frames).collect();
@@ -8103,7 +8117,11 @@ impl Batch {
         if !many {
             #[cfg(feature = "diagnostics")]
             let all = spans.len();
+            #[cfg(feature = "diagnostics")]
+            let checked_at = std::time::Instant::now();
             spans.retain(|(shadow, from, to)| !shadow.nothing_new(*from, *to - *from));
+            #[cfg(feature = "diagnostics")]
+            CHECK_SPLIT[2].fetch_add(checked_at.elapsed().as_nanos() as u64, Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             FLUSHES[2].fetch_add((all - spans.len()) as u64, Ordering::Relaxed);
         }
@@ -8121,12 +8139,21 @@ impl Batch {
                 return;
             };
             let (shadow, from, to) = &spans[i];
-            if many && shadow.nothing_new(*from, *to - *from) {
+            #[cfg(feature = "diagnostics")]
+            let checked_at = std::time::Instant::now();
+            let nothing = many && shadow.nothing_new(*from, *to - *from);
+            #[cfg(feature = "diagnostics")]
+            CHECK_SPLIT[0].fetch_add(checked_at.elapsed().as_nanos() as u64, Ordering::Relaxed);
+            if nothing {
                 #[cfg(feature = "diagnostics")]
                 FLUSHES[2].fetch_add(1, Ordering::Relaxed);
                 return;
             }
+            #[cfg(feature = "diagnostics")]
+            let updated_at = std::time::Instant::now();
             Self::update(shadow, *from, *to);
+            #[cfg(feature = "diagnostics")]
+            CHECK_SPLIT[1].fetch_add(updated_at.elapsed().as_nanos() as u64, Ordering::Relaxed);
         });
         if ahead {
             crate::watch::ask_ahead_done();

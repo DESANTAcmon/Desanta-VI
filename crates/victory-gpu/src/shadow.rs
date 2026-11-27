@@ -3757,11 +3757,27 @@ impl Shadow {
     /// shader writes.
     fn update_free(&self, from: usize, to: usize) -> usize {
         if self.watched.load(Ordering::Relaxed) != NOT_WATCHED {
-            if let Some((now, written)) = crate::watch::writes(from, to, true) {
+            #[cfg(feature = "diagnostics")]
+            let asked_at = std::time::Instant::now();
+            let asked = crate::watch::writes(from, to, true);
+            #[cfg(feature = "diagnostics")]
+            UPDATE_SPLIT[0].fetch_add(asked_at.elapsed().as_nanos() as u64, Ordering::Relaxed);
+            if let Some((now, written)) = asked {
                 // (A range whose blocks rest after a write has no guard now.)
                 let guarded = crate::watch::guarded(from, to) || self.watched.load(Ordering::Relaxed) == GUARDED;
                 self.watched.store(if guarded { GUARDED } else { 1 }, Ordering::Relaxed);
+                #[cfg(feature = "diagnostics")]
+                let stale_at = std::time::Instant::now();
                 let copied = self.copy_stale(from, to, now, &written);
+                #[cfg(feature = "diagnostics")]
+                {
+                    UPDATE_SPLIT[1].fetch_add(stale_at.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                    UPDATE_SPLIT[2].fetch_add(1, Ordering::Relaxed);
+                    UPDATE_SPLIT[3].fetch_add(copied as u64, Ordering::Relaxed);
+                    if written.is_empty() {
+                        UPDATE_SPLIT[4].fetch_add(1, Ordering::Relaxed);
+                    }
+                }
                 self.refresh_check(from, to);
                 #[cfg(feature = "diagnostics")]
                 {
@@ -5347,6 +5363,13 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
     map.insert((start, len), shadow.clone());
     Some(shadow)
 }
+
+/// Diagnostics, since the last line: in watched refreshes, nanoseconds
+/// asking the write watch (summed over threads), nanoseconds copying what
+/// was stale, the refreshes, the bytes they copied, and those that found
+/// nothing written.
+#[cfg(feature = "diagnostics")]
+pub(crate) static UPDATE_SPLIT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 
 /// Windows not made because the shared budget was nearly spent.
 static WINDOWS_HELD_BACK: AtomicU64 = AtomicU64::new(0);
