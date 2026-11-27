@@ -1,14 +1,15 @@
-# cool_fox for a 16 GB PC with an RTX 3060 (fps-opt)
+# Desanta-VI
 
-A fork of [codec-d/cool_fox](https://github.com/codec-d/cool_fox) tuned and fixed on one
-lower-end PC: i7-10700, 16 GB DDR4, RTX 3060 12 GB. About **10 fps** in the prologue's normal
-gameplay on the Series S profile, self-measured; what was changed, the measurements and what is
-still wrong are in **[RESULTS-16GB.md](RESULTS-16GB.md)**. Start it with `Play-WithShaders.cmd`
+A fork of [VIctory](https://github.com/Marvisak/VIctory), by way of
+[codec-d/cool_fox](https://github.com/codec-d/cool_fox), tuned and fixed on one lower-end PC:
+i7-10700, 16 GB DDR4, RTX 3060 12 GB. About **10 fps** in the prologue's normal gameplay on the
+Series S profile, self-measured; what was changed, the measurements and what is still wrong are in
+**[RESULTS-16GB.md](RESULTS-16GB.md)**. Start it with `Play-WithShaders.cmd`
 after copying `local-settings.example.cmd` to `local-settings.cmd` and putting your own dump's folder in it.
 
 **This repository contains no game files, code or assets.** You need your own legally obtained copy.
 
-The original README follows.
+The README of cool_fox, the fork this one is based on, follows.
 
 ---
 

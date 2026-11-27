@@ -1,4 +1,4 @@
-# Results on a 16 GB PC (fps-opt branch)
+# Desanta-VI: results on a 16 GB PC
 
 Self-reported and self-measured, on one PC. Frame times are the medians of the
 layer's own frame line (`VICTORY_LOG=info`) over world frames (more than 1000
@@ -32,7 +32,7 @@ Each row is one change, measured on the same PC against the row above it.
 
 | Change | Median frame | Other effect |
 |---|---|---|
-| unmodified cool_fox `f4b48ad` with its launcher | ~200 ms (5 fps) | crash at the first gun scene |
+| unmodified codec-d/cool_fox `f4b48ad` (the base) with its launcher | ~200 ms (5 fps) | crash at the first gun scene |
 | shaders and recorded pipelines built ahead (`Play-WithShaders.cmd`), pipeline wait 24 ms, 1 GB card buffers | ~193 ms | no black screen at the start |
 | texture staging capped at 24 ms a frame | 169-193 ms | |
 | held levels instead of levels on demand | 155 -> 137 ms | card memory 10.6 -> 8.1 GB |
